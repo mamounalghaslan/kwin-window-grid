@@ -118,3 +118,35 @@ test("moveSpan shifts the whole block and returns null at the edge", () => {
     assert.deepEqual(s, { anchor: 1, end: 5 });
     assert.equal(G.moveSpan(c, s, "right"), null);
 });
+
+// A window that cannot shrink to its span: Chrome's 500 px minimum width on a
+// 4 x 8 grid of a 1920 x 1080 area, where one cell is 236 px wide after padding.
+const fineRoot = { x: 0, y: 0, width: 1920, height: 1080 };
+const fine = () => G.gridRects(fineRoot, 4, 8);
+const chrome = { width: 500, height: 87 };
+
+test("fitSpan grows a too-narrow span until the window's minimum width fits", () => {
+    assert.deepEqual(G.fitSpan(fine(), { anchor: 11, end: 11 }, chrome, 4, fineRoot), { anchor: 11, end: 13 });
+});
+
+test("fitSpan grows the other way at the edge of the grid", () => {
+    assert.deepEqual(G.fitSpan(fine(), { anchor: 15, end: 15 }, chrome, 4, fineRoot), { anchor: 15, end: 13 });
+});
+
+test("fitSpan keeps growing in the direction the span already points", () => {
+    assert.deepEqual(G.fitSpan(fine(), { anchor: 13, end: 12 }, chrome, 4, fineRoot), { anchor: 13, end: 11 });
+});
+
+test("fitSpan grows downwards for a minimum height", () => {
+    assert.deepEqual(G.fitSpan(fine(), { anchor: 0, end: 0 }, { width: 0, height: 600 }, 4, fineRoot), { anchor: 0, end: 16 });
+});
+
+test("fitSpan leaves a span that is already big enough alone", () => {
+    assert.deepEqual(G.fitSpan(fine(), { anchor: 11, end: 13 }, chrome, 4, fineRoot), { anchor: 11, end: 13 });
+    assert.deepEqual(G.fitSpan(fine(), { anchor: 3, end: 3 }, { width: 0, height: 0 }, 4, fineRoot), { anchor: 3, end: 3 });
+    assert.deepEqual(G.fitSpan(fine(), { anchor: 3, end: 3 }, undefined, 4, fineRoot), { anchor: 3, end: 3 });
+});
+
+test("fitSpan stops at the whole row when the minimum can never fit", () => {
+    assert.deepEqual(G.fitSpan(fine(), { anchor: 11, end: 11 }, { width: 5000, height: 0 }, 4, fineRoot), { anchor: 8, end: 15 });
+});

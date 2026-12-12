@@ -46,6 +46,8 @@ KWin keeps the version it already loaded in memory.
 - A new virtual desktop or screen starts with KWin's default three-column layout
   until you set a grid there.
 - Changing the grid does not move windows that are already placed.
+- A window that cannot shrink to its cells gets a span grown to its minimum size,
+  and Meta+Shift+arrow will not shrink it below that.
 
 ## How it works
 

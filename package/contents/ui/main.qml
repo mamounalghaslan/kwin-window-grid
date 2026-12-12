@@ -103,11 +103,21 @@ Item {
         return m;
     }
 
-    function place(window, output, desktop, span) {
+    // The span grown, if need be, until the window's minimum size fits in it.
+    // Without this a window that cannot shrink to its cells would hang over
+    // its neighbours while the remembered span said otherwise.
+    function fit(window, info, span) {
+        return Logic.fitSpan(info.cells, span,
+                             { width: window.minSize.width, height: window.minSize.height },
+                             info.padding, info.root);
+    }
+
+    function place(window, output, desktop, requested) {
         const info = cellsFor(output, desktop);
-        if (!info.cells[span.anchor] || !info.cells[span.end]) {
+        if (!info.cells[requested.anchor] || !info.cells[requested.end]) {
             return false;
         }
+        const span = fit(window, info, requested);
         const r = Logic.spanRect(info.cells, span, info.padding, info.root);
         // Recorded first: moving the window fires signals that consult it.
         spans[windowKey(window)] = { output: output, desktop: desktop, span: span, time: Date.now() };
@@ -183,7 +193,11 @@ Item {
             return;
         }
         const extended = Logic.extendSpan(t.info.cells, t.span, dir);
-        if (extended.end !== t.span.end) {
+        // A step that would make the span smaller than the window can get is
+        // ignored, so the span never claims a size the window does not have.
+        const fitted = fit(t.window, t.info, extended);
+        const fits = fitted.anchor === extended.anchor && fitted.end === extended.end;
+        if (extended.end !== t.span.end && fits) {
             place(t.window, t.window.output, Workspace.currentDesktop, extended);
         }
     }
@@ -295,7 +309,8 @@ Item {
             return;
         }
         const info = cellsFor(drag.output, drag.desktop);
-        highlight.show(Logic.spanRect(info.cells, drag.span, info.padding, info.root));
+        // Show what the window will really get, minimum size included.
+        highlight.show(Logic.spanRect(info.cells, fit(drag.window, info, drag.span), info.padding, info.root));
     }
 
     function onDragStarted(window) {

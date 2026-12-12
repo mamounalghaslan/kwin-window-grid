@@ -163,10 +163,53 @@ function extendSpan(cells, span, dir) {
     return { anchor: span.anchor, end: end < 0 ? span.end : end };
 }
 
+// Grows a span until a window with the given minimum size fits in it. It grows
+// first in the direction the span already points (right and down by default)
+// and the other way once the grid runs out; it never shrinks.
+function fitSpan(cells, span, minSize, padding, rootRect) {
+    var out = { anchor: span.anchor, end: span.end };
+    if (!minSize || !cells[out.anchor] || !cells[out.end]) {
+        return out;
+    }
+    // Moves the corner lying furthest in `dir` one cell further.
+    function grow(dir) {
+        var horizontal = dir === "left" || dir === "right";
+        var forward = dir === "right" || dir === "down";
+        var a = cells[out.anchor], e = cells[out.end];
+        var aEdge = horizontal ? a.x + (forward ? a.width : 0) : a.y + (forward ? a.height : 0);
+        var eEdge = horizontal ? e.x + (forward ? e.width : 0) : e.y + (forward ? e.height : 0);
+        var anchorLeads = forward ? aEdge > eEdge : aEdge < eEdge;
+        var next = neighbor(cells, anchorLeads ? out.anchor : out.end, dir);
+        if (next < 0) {
+            return false;
+        }
+        if (anchorLeads) {
+            out.anchor = next;
+        } else {
+            out.end = next;
+        }
+        return true;
+    }
+    function fitAxis(size, need, towardsStart, towardsEnd) {
+        var a = cells[out.anchor], e = cells[out.end];
+        var pointsBack = towardsStart === "left" ? e.x < a.x : e.y < a.y;
+        var first = pointsBack ? towardsStart : towardsEnd;
+        var second = pointsBack ? towardsEnd : towardsStart;
+        for (var guard = cells.length; guard > 0 && spanRect(cells, out, padding, rootRect)[size] < need; guard--) {
+            if (!grow(first) && !grow(second)) {
+                break;
+            }
+        }
+    }
+    fitAxis("width", Number(minSize.width) || 0, "left", "right");
+    fitAxis("height", Number(minSize.height) || 0, "up", "down");
+    return out;
+}
+
 if (typeof module !== "undefined") {
     module.exports = {
         gridRects: gridRects, sortCells: sortCells, detectGrid: detectGrid, clampGrid: clampGrid,
         cellAt: cellAt, nearestCell: nearestCell, neighbor: neighbor, spanRect: spanRect,
-        moveSpan: moveSpan, extendSpan: extendSpan
+        moveSpan: moveSpan, extendSpan: extendSpan, fitSpan: fitSpan
     };
 }
