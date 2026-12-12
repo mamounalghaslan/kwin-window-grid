@@ -1,0 +1,7 @@
+# Local-only planning and snapshot output — never committed.
+docs/superpowers/
+checkpoints/
+specs/
+.superpowers/
+__pycache__/
+*.pyc

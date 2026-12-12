@@ -1,0 +1,13 @@
+{
+    "KPackageStructure": "KWin/Script",
+    "KPlugin": {
+        "Id": "kwin-window-grid",
+        "Name": "Window Grid",
+        "Description": "A uniform grid per screen and virtual desktop: Meta+T edits it, Shift-drag or Meta+arrows place windows across several cells.",
+        "Version": "0.1.0",
+        "License": "GPL-2.0-or-later",
+        "Website": "https://github.com/mamounalghaslan/kwin-window-grid"
+    },
+    "X-Plasma-API": "declarativescript",
+    "X-Plasma-MainScript": "ui/main.qml"
+}
