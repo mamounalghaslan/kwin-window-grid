@@ -15,8 +15,6 @@ Item {
     property var drag: null
     // A span waiting for KWin to finish its own drop handling.
     property var pendingPlace: null
-    // The screen and desktop the panel is editing.
-    property var panelTarget: null
 
     function log(message) {
         if (debug) {
@@ -33,25 +31,19 @@ Item {
         id: store
         location: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/kwin-window-gridrc"
         category: "Grids"
-        property string grids: "{}"
     }
 
     function gridKey(output, desktop) {
         return output.name + "|" + desktop.id;
     }
 
+    // Written by the panel effect; read afresh every time.
     function savedGrids() {
         try {
-            return JSON.parse(store.grids) || {};
+            return JSON.parse(store.value("grids", "{}")) || {};
         } catch (e) {
             return {};
         }
-    }
-
-    function saveGrid(output, desktop, rows, cols, padding) {
-        const all = savedGrids();
-        all[gridKey(output, desktop)] = { rows: rows, cols: cols, padding: padding };
-        store.grids = JSON.stringify(all);
     }
 
     function enforceGrids() {
@@ -508,39 +500,16 @@ Item {
 
         function onScreensChanged() {
             root.stopCapture();
-            panel.cancel();
             root.enforceGrids();
         }
 
         function onCurrentDesktopChanged() {
             root.stopCapture();
-            panel.cancel();
         }
 
         function onDesktopsChanged() {
             root.enforceGrids();
         }
-    }
-
-    // ---- panel --------------------------------------------------------
-
-    function togglePanel() {
-        log("toggle panel, visible=" + panel.visible);
-        if (panel.visible) {
-            panel.dismiss();
-            return;
-        }
-        const output = outputAt(Workspace.cursorPos);
-        const desktop = Workspace.currentDesktop;
-        const tile = Workspace.rootTile(output, desktop);
-        if (!tile) {
-            return;
-        }
-        const area = Tiles.rootRect(tile);
-        const grid = Logic.detectGrid(Tiles.leafCells(tile), area) || { rows: 2, cols: 2 };
-        panelTarget = { output: output, desktop: desktop };
-        panel.open(output.geometry, area, grid.rows, grid.cols, Math.round(tile.padding));
-        log("panel opened on " + output.name + " visible=" + panel.visible + " at " + panel.x + "," + panel.y + " " + panel.width + "x" + panel.height);
     }
 
     // A Window whose parent is an Item stays hidden until that Item is itself
@@ -550,30 +519,6 @@ Item {
         property var highlight: Highlight {
             id: highlight
         }
-
-        property var panel: Panel {
-            id: panel
-
-            onEdited: (rows, cols, padding) => {
-                const t = root.panelTarget;
-                const present = t && Workspace.screens.indexOf(t.output) >= 0
-                    && Workspace.desktops.indexOf(t.desktop) >= 0;
-                const tile = present ? Workspace.rootTile(t.output, t.desktop) : null;
-                if (!tile) {
-                    return;
-                }
-                Tiles.applyGrid(tile, rows, cols, padding);
-                root.saveGrid(t.output, t.desktop, rows, cols, padding);
-                root.log("grid " + rows + "x" + cols + " padding " + padding + " on " + root.gridKey(t.output, t.desktop));
-            }
-        }
-    }
-
-    ShortcutHandler {
-        name: "WindowGridPanel"
-        text: "Window Grid: Edit grid"
-        sequence: "Meta+T"
-        onActivated: root.togglePanel()
     }
 
     Component.onCompleted: {

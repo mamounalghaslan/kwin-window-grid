@@ -1,7 +1,7 @@
 # kwin-window-grid
 
-A KWin script for Plasma 6 (Wayland) that replaces the freeform tile editor with a
-plain grid, and lets one window cover several cells.
+A KWin script and a small companion effect for Plasma 6 (Wayland) that replace the
+freeform tile editor with a plain grid, and let one window cover several cells.
 
 - **Meta+T** dims the screen under the cursor and shows a small panel: columns,
   rows and padding. Every screen and every virtual desktop has its own grid.
@@ -23,8 +23,8 @@ Tested on KWin 6.8.
 make install
 ```
 
-This installs the script, turns off KWin's own tile editor, and moves these
-shortcuts over to the grid:
+This installs the script and the panel effect, turns off KWin's own tile editor,
+and moves these shortcuts over to the grid:
 
 | Shortcut | Before | After |
 |---|---|---|
@@ -34,9 +34,9 @@ shortcuts over to the grid:
 | Meta+Shift+Up/Down | — | Shrink/grow span |
 
 The previous bindings are saved in `~/.local/state/kwin-window-grid/shortcuts.bak`.
-`make uninstall` puts them back, re-enables the tile editor and removes the script.
+`make uninstall` puts them back, re-enables the tile editor and removes both parts.
 
-After changing the script's files run `make upgrade`, then log out and back in:
+After changing any file run `make upgrade`, then log out and back in:
 KWin keeps the version it already loaded in memory.
 
 ## Limits
@@ -48,6 +48,12 @@ KWin keeps the version it already loaded in memory.
 - Changing the grid does not move windows that are already placed.
 
 ## How it works
+
+There are two parts. `package/` is a KWin script that does the window placement:
+Shift-drag, the keyboard shortcuts and restoring grids. `effect/` is a KWin effect
+that shows the Meta+T panel. The panel has to be an effect because KWin only
+delivers keyboard input to effects; a window opened by a script never gets keys.
+`make build` copies the shared grid code into the effect's package.
 
 The grid is KWin's own tile layout, rewritten into equal cells. The script also
 keeps each grid in `~/.config/kwin-window-gridrc`, because KWin refuses tiles
@@ -71,6 +77,16 @@ make test
 ```
 
 runs the tests for the grid arithmetic in `package/contents/code/gridlogic.js`.
+
+Do not try a half-working effect in your own session. KWin 6.8 crashes when an
+effect whose QML failed to load is unloaded. Start a throwaway compositor instead:
+
+```sh
+dbus-run-session kwin_wayland --virtual --socket wayland-test
+```
+
+with `XDG_CONFIG_HOME` and `XDG_DATA_HOME` pointing at scratch directories that hold
+a copy of the packages.
 
 ## License
 

@@ -2,54 +2,44 @@ import QtQuick
 import QtQuick.Controls as QQC
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
+import org.kde.kwin as KWinComponents
 import "../code/gridlogic.js" as Logic
 
-// Dims one screen and shows the columns / rows / padding card.
-Window {
-    id: panel
+// One of these covers each screen while the panel is open. The screen being
+// edited is dimmed and shows the grid preview and the card; the others only
+// catch a click to close.
+FocusScope {
+    id: view
 
+    required property QtObject panel
+
+    readonly property QtObject screen: KWinComponents.SceneView.screen
+    readonly property bool isTarget: screen === panel.targetScreen
     // Smallest cell edge, in pixels, the panel lets the grid reach.
     readonly property int minCell: 60
-    // The screen's tiling area, in global coordinates.
-    property rect area: Qt.rect(0, 0, 1, 1)
+    // The screen's tiling area, in this view's coordinates.
+    property rect area: Qt.rect(0, 0, width, height)
     property int rows: 2
     property int cols: 2
     property int padding: 4
     property bool loading: false
 
-    signal edited(int rows, int cols, int padding)
-
-    function open(screenGeometry, tilingArea, r, c, p) {
-        loading = true;
-        x = screenGeometry.x;
-        y = screenGeometry.y;
-        width = screenGeometry.width;
-        height = screenGeometry.height;
-        area = Qt.rect(tilingArea.x, tilingArea.y, tilingArea.width, tilingArea.height);
-        rows = r;
-        cols = c;
-        padding = p;
-        colsBox.value = c;
-        rowsBox.value = r;
-        padBox.value = p;
-        loading = false;
-        visible = true;
-        requestActivate();
-        colsBox.forceActiveFocus();
-    }
-
-    function dismiss() {
-        if (applyTimer.running) {
-            applyTimer.stop();
-            edited(rows, cols, padding);
+    function load() {
+        const grid = isTarget ? panel.currentGrid() : null;
+        if (!grid) {
+            return;
         }
-        visible = false;
-    }
-
-    // Closes without applying a pending edit (its screen or desktop is gone).
-    function cancel() {
-        applyTimer.stop();
-        visible = false;
+        loading = true;
+        area = Qt.rect(grid.area.x - screen.geometry.x, grid.area.y - screen.geometry.y,
+                       grid.area.width, grid.area.height);
+        rows = grid.rows;
+        cols = grid.cols;
+        padding = grid.padding;
+        colsBox.value = grid.cols;
+        rowsBox.value = grid.rows;
+        padBox.value = grid.padding;
+        loading = false;
+        colsBox.forceActiveFocus();
     }
 
     function changed() {
@@ -68,40 +58,60 @@ Window {
         applyTimer.restart();
     }
 
-    flags: Qt.FramelessWindowHint | Qt.BypassWindowManagerHint
-    color: "transparent"
-    visible: false
+    // Applies an edit that is still waiting, then closes.
+    function dismiss() {
+        if (applyTimer.running) {
+            applyTimer.stop();
+            panel.apply(rows, cols, padding);
+        }
+        panel.close();
+    }
+
+    focus: true
+    Keys.onEscapePressed: dismiss()
+    Keys.onPressed: event => {
+        // The panel has the keyboard, so Meta+T has to be caught here to toggle.
+        if (event.key === Qt.Key_T && (event.modifiers & Qt.MetaModifier)) {
+            dismiss();
+            event.accepted = true;
+        }
+    }
+
+    Component.onCompleted: load()
+
+    Connections {
+        target: view.panel
+
+        function onSessionChanged() {
+            view.load();
+        }
+    }
 
     Timer {
         id: applyTimer
         interval: 150
-        onTriggered: panel.edited(panel.rows, panel.cols, panel.padding)
+        onTriggered: view.panel.apply(view.rows, view.cols, view.padding)
     }
 
-    Shortcut {
-        sequence: "Escape"
-        onActivated: panel.dismiss()
+    MouseArea {
+        anchors.fill: parent
+        onClicked: view.dismiss()
     }
 
     Rectangle {
         anchors.fill: parent
+        visible: view.isTarget
         color: Qt.rgba(0, 0, 0, 0.5)
-
-        MouseArea {
-            anchors.fill: parent
-            onClicked: panel.dismiss()
-        }
     }
 
     Repeater {
-        model: Logic.gridRects({
-            x: panel.area.x - panel.x, y: panel.area.y - panel.y,
-            width: panel.area.width, height: panel.area.height
-        }, panel.rows, panel.cols)
+        model: view.isTarget ? Logic.gridRects({
+            x: view.area.x, y: view.area.y, width: view.area.width, height: view.area.height
+        }, view.rows, view.cols) : []
 
         Rectangle {
             required property var modelData
-            readonly property real inset: Math.min(panel.padding / 2, modelData.width / 2 - 1, modelData.height / 2 - 1)
+            readonly property real inset: Math.min(view.padding / 2, modelData.width / 2 - 1, modelData.height / 2 - 1)
 
             x: modelData.x + inset
             y: modelData.y + inset
@@ -118,6 +128,7 @@ Window {
         id: card
 
         anchors.centerIn: parent
+        visible: view.isTarget
         width: form.implicitWidth + 4 * Kirigami.Units.gridUnit
         height: form.implicitHeight + 3 * Kirigami.Units.gridUnit
         radius: Kirigami.Units.cornerRadius
@@ -150,7 +161,8 @@ Window {
                 editable: true
                 wheelEnabled: true
                 KeyNavigation.tab: rowsBox
-                onValueModified: panel.changed()
+                KeyNavigation.backtab: padBox
+                onValueModified: view.changed()
             }
 
             QQC.Label {
@@ -165,7 +177,8 @@ Window {
                 editable: true
                 wheelEnabled: true
                 KeyNavigation.tab: padBox
-                onValueModified: panel.changed()
+                KeyNavigation.backtab: colsBox
+                onValueModified: view.changed()
             }
 
             QQC.Label {
@@ -182,7 +195,8 @@ Window {
                 textFromValue: function (value) { return value + " px"; }
                 valueFromText: function (text) { return parseInt(text) || 0; }
                 KeyNavigation.tab: colsBox
-                onValueModified: panel.changed()
+                KeyNavigation.backtab: rowsBox
+                onValueModified: view.changed()
             }
         }
     }

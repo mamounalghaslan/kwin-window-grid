@@ -1,0 +1,14 @@
+{
+    "KPackageStructure": "KWin/Effect",
+    "KPlugin": {
+        "Id": "kwin-window-grid-panel",
+        "Name": "Window Grid Panel",
+        "Description": "The Meta+T panel of Window Grid: columns, rows and padding for the screen under the cursor.",
+        "Category": "Window Management",
+        "Version": "0.1.0",
+        "License": "GPL-2.0-or-later",
+        "Website": "https://github.com/mamounalghaslan/kwin-window-grid"
+    },
+    "X-Plasma-API": "declarativescript",
+    "X-Plasma-MainScript": "ui/main.qml"
+}
