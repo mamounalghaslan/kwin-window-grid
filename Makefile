@@ -1,7 +1,7 @@
 ID := kwin-window-grid
 KWIN := qdbus-qt6 org.kde.KWin
 
-.PHONY: build test install uninstall upgrade
+.PHONY: build test install uninstall upgrade shortcuts
 
 # The panel is a separate KWin effect (only effects get keyboard input). It
 # shares the grid code with the script, so its package is assembled here.
@@ -16,8 +16,8 @@ build:
 test:
 	node --test tests/*.test.js
 
-# Installs the script, turns off KWin's own tile editor and moves Meta+T,
-# Meta+arrows and Meta+Shift+arrows over to the grid.
+# Installs the script, turns off KWin's own tile editor and lays out Meta+T
+# and the Meta+arrow shortcuts as tools/shortcuts.sh describes.
 install: build
 	kpackagetool6 --type KWin/Script --install package 2>/dev/null \
 		|| kpackagetool6 --type KWin/Script --upgrade package
@@ -44,6 +44,11 @@ uninstall:
 		|| $(KWIN) /Effects loadEffect tileseditor
 	-kpackagetool6 --type KWin/Script --remove $(ID)
 	-kpackagetool6 --type KWin/Effect --remove $(ID)-panel
+
+# Lays the shortcuts out again, for an update that changed them. Takes effect at once.
+shortcuts:
+	tools/shortcuts.sh take
+	tools/shortcuts.sh claim
 
 # Copies changed files into place. KWin keeps the script it already loaded in
 # memory, so the new version only runs after logging out and back in.

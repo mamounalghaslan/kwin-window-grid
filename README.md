@@ -9,15 +9,20 @@ freeform tile editor with a plain grid, and let one window cover several cells.
 - **Shift-drag** a window: the cell under the cursor when Shift goes down is the
   start, the cell under the cursor now is the end, and the window fills the
   rectangle between them when you drop it. Release Shift before dropping to cancel.
-- **Meta+arrow** moves the active window one cell, keeping its span. Against the
+- **Meta+Ctrl+arrow** moves the active window one cell, keeping its span. Against the
   edge of the grid, the same arrow shrinks the window towards that edge one cell at
   a time; it keeps the smaller size when it moves away again. Once it cannot shrink
   any further, the arrow carries it on to the next screen, into the cells closest
   to the size it has.
-- **Meta+Shift+arrow** grows or shrinks the span by one row or column.
+- **Meta+Alt+arrow** grows or shrinks the span by one row or column.
 
-A window that is not on the grid yet is first put onto it: the first Meta+arrow or
-Meta+Shift+arrow gives it the cells closest to where it is and to the size it has,
+Ctrl "controls" a window and Alt "alters" it. The plain arrows are left for looking
+around: **Meta+arrow** focuses the window in that direction, on any screen, and
+**Meta+Shift+arrow** switches virtual desktop. Both are KWin's own actions, moved
+to these keys by the installer.
+
+A window that is not on the grid yet is first put onto it: the first Meta+Ctrl+arrow
+or Meta+Alt+arrow gives it the cells closest to where it is and to the size it has,
 and the next one moves or resizes it. A window that already fills its cells (after
 a restart, say) moves at once. A maximized window comes down onto the whole grid.
 
@@ -33,17 +38,22 @@ make install
 ```
 
 This installs the script and the panel effect, turns off KWin's own tile editor,
-and moves these shortcuts over to the grid:
+and lays the shortcuts out like this:
 
 | Shortcut | Before | After |
 |---|---|---|
 | Meta+T | Toggle Tiles Editor | Edit grid |
-| Meta+Left/Right/Up/Down | Quick Tile to a screen half | Move window on the grid |
-| Meta+Shift+Left/Right | Window to previous/next screen | Shrink/grow span |
-| Meta+Shift+Up/Down | — | Shrink/grow span |
+| Meta+arrow | Quick Tile to a screen half | Focus the window in that direction |
+| Meta+Ctrl+arrow | Switch one virtual desktop | Move window on the grid |
+| Meta+Alt+arrow | Focus the window in that direction | Shrink/grow span |
+| Meta+Shift+arrow | Window to previous/next screen (Left/Right) | Switch one virtual desktop |
 
-The previous bindings are saved in `~/.local/state/kwin-window-grid/shortcuts.bak`.
-`make uninstall` puts them back, re-enables the tile editor and removes both parts.
+Quick tiling and "window to previous/next screen" end up without a shortcut; the
+grid does both. The previous bindings are saved in
+`~/.local/state/kwin-window-grid/shortcuts.bak`. `make uninstall` puts them back,
+re-enables the tile editor and removes both parts.
+
+If an update changes the shortcuts, `make shortcuts` lays them out again.
 
 After changing any file run `make upgrade`, then log out and back in:
 KWin keeps the version it already loaded in memory.
@@ -55,9 +65,9 @@ KWin keeps the version it already loaded in memory.
 - A monitor that has never been given a grid keeps KWin's default three-column
   layout until you set one.
 - Changing the grid does not move windows that are already placed; the next
-  Meta+arrow puts such a window onto the new grid.
+  Meta+Ctrl+arrow puts such a window onto the new grid.
 - A window that cannot shrink to its cells gets a span grown to its minimum size,
-  and Meta+Shift+arrow will not shrink it below that.
+  and Meta+Alt+arrow will not shrink it below that.
 
 ## How it works
 

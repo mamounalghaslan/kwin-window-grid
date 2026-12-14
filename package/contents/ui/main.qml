@@ -294,49 +294,49 @@ Item {
     ShortcutHandler {
         name: "WindowGridMoveLeft"
         text: "Window Grid: Move window left"
-        sequence: "Meta+Left"
+        sequence: "Meta+Ctrl+Left"
         onActivated: root.moveWindow("left")
     }
     ShortcutHandler {
         name: "WindowGridMoveRight"
         text: "Window Grid: Move window right"
-        sequence: "Meta+Right"
+        sequence: "Meta+Ctrl+Right"
         onActivated: root.moveWindow("right")
     }
     ShortcutHandler {
         name: "WindowGridMoveUp"
         text: "Window Grid: Move window up"
-        sequence: "Meta+Up"
+        sequence: "Meta+Ctrl+Up"
         onActivated: root.moveWindow("up")
     }
     ShortcutHandler {
         name: "WindowGridMoveDown"
         text: "Window Grid: Move window down"
-        sequence: "Meta+Down"
+        sequence: "Meta+Ctrl+Down"
         onActivated: root.moveWindow("down")
     }
     ShortcutHandler {
         name: "WindowGridExtendLeft"
         text: "Window Grid: Extend window left"
-        sequence: "Meta+Shift+Left"
+        sequence: "Meta+Alt+Left"
         onActivated: root.extendWindow("left")
     }
     ShortcutHandler {
         name: "WindowGridExtendRight"
         text: "Window Grid: Extend window right"
-        sequence: "Meta+Shift+Right"
+        sequence: "Meta+Alt+Right"
         onActivated: root.extendWindow("right")
     }
     ShortcutHandler {
         name: "WindowGridExtendUp"
         text: "Window Grid: Extend window up"
-        sequence: "Meta+Shift+Up"
+        sequence: "Meta+Alt+Up"
         onActivated: root.extendWindow("up")
     }
     ShortcutHandler {
         name: "WindowGridExtendDown"
         text: "Window Grid: Extend window down"
-        sequence: "Meta+Shift+Down"
+        sequence: "Meta+Alt+Down"
         onActivated: root.extendWindow("down")
     }
 

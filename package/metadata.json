@@ -3,7 +3,7 @@
     "KPlugin": {
         "Id": "kwin-window-grid",
         "Name": "Window Grid",
-        "Description": "A uniform grid per monitor, the same on every virtual desktop: Meta+T edits it, Shift-drag or Meta+arrows place windows across several cells.",
+        "Description": "A uniform grid per monitor, the same on every virtual desktop: Meta+T edits it, Shift-drag or Meta+Ctrl+arrows place windows across several cells.",
         "Version": "0.1.0",
         "License": "GPL-2.0-or-later",
         "Website": "https://github.com/mamounalghaslan/kwin-window-grid"
