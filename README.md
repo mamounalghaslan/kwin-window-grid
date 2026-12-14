@@ -4,16 +4,25 @@ A KWin script and a small companion effect for Plasma 6 (Wayland) that replace t
 freeform tile editor with a plain grid, and let one window cover several cells.
 
 - **Meta+T** dims the screen under the cursor and shows a small panel: columns,
-  rows and padding. Every screen and every virtual desktop has its own grid.
+  rows and padding. Every monitor has its own grid, the same on all virtual
+  desktops; it follows the monitor to whichever port it is plugged into.
 - **Shift-drag** a window: the cell under the cursor when Shift goes down is the
   start, the cell under the cursor now is the end, and the window fills the
   rectangle between them when you drop it. Release Shift before dropping to cancel.
-- **Meta+arrow** moves the active window one cell, keeping its span.
-  At the edge of the grid it carries on to the next screen.
+- **Meta+arrow** moves the active window one cell, keeping its span. Against the
+  edge of the grid, the same arrow shrinks the window towards that edge one cell at
+  a time; it keeps the smaller size when it moves away again. Once it cannot shrink
+  any further, the arrow carries it on to the next screen, into the cells closest
+  to the size it has.
 - **Meta+Shift+arrow** grows or shrinks the span by one row or column.
 
+A window that is not on the grid yet is first put onto it: the first Meta+arrow or
+Meta+Shift+arrow gives it the cells closest to where it is and to the size it has,
+and the next one moves or resizes it. A window that already fills its cells (after
+a restart, say) moves at once. A maximized window comes down onto the whole grid.
+
 A placed window is an ordinary window: moving it by hand keeps its size.
-Maximized and fullscreen windows are left alone.
+Fullscreen windows are left alone.
 
 Tested on KWin 6.8.
 
@@ -43,9 +52,10 @@ KWin keeps the version it already loaded in memory.
 
 - Columns and rows: 1–100, and never so many that a cell would be under 60 px.
   Padding: 0–100 px.
-- A new virtual desktop or screen starts with KWin's default three-column layout
-  until you set a grid there.
-- Changing the grid does not move windows that are already placed.
+- A monitor that has never been given a grid keeps KWin's default three-column
+  layout until you set one.
+- Changing the grid does not move windows that are already placed; the next
+  Meta+arrow puts such a window onto the new grid.
 - A window that cannot shrink to its cells gets a span grown to its minimum size,
   and Meta+Shift+arrow will not shrink it below that.
 
@@ -57,10 +67,17 @@ that shows the Meta+T panel. The panel has to be an effect because KWin only
 delivers keyboard input to effects; a window opened by a script never gets keys.
 `make build` copies the shared grid code into the effect's package.
 
-The grid is KWin's own tile layout, rewritten into equal cells. The script also
-keeps each grid in `~/.config/kwin-window-gridrc`, because KWin refuses tiles
-smaller than 15 % of the screen when it loads its saved layout; the script puts
-finer grids back at startup.
+The grid is KWin's own tile layout, rewritten into equal cells on every virtual
+desktop of the monitor. The script also keeps each monitor's grid in
+`~/.config/kwin-window-gridrc` (under `screens`, by maker and model), because KWin
+refuses tiles smaller than 15 % of the screen when it loads its saved layout. The
+script puts the grids back at startup, when a monitor or a virtual desktop is
+added, and on every desktop switch, and says so in the journal
+(`journalctl --user -b | grep kwin-window-grid`).
+
+Earlier versions kept one grid per port and virtual desktop, under `grids`. That
+entry is left alone; a monitor with nothing under `screens` starts with the grid
+that was set last on its port.
 
 KWin does not tell scripts about modifier keys. While a window is being dragged,
 holding Shift makes KWin show its tile outline, and the script can see that

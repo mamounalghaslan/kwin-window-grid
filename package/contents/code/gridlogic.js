@@ -163,6 +163,27 @@ function extendSpan(cells, span, dir) {
     return { anchor: span.anchor, end: end < 0 ? span.end : end };
 }
 
+// Pulls the side of the span that trails in `dir` one cell towards `dir`, so
+// the span gets one cell shallower and keeps its leading side. Returns null
+// when the span is already one cell deep in that direction.
+function shrinkSpan(cells, span, dir) {
+    var a = cells[span.anchor], e = cells[span.end];
+    if (!a || !e) {
+        return null;
+    }
+    var pos = dir === "left" || dir === "right" ? "x" : "y";
+    var forward = dir === "right" || dir === "down";
+    if (Math.abs(a[pos] - e[pos]) <= 1) {
+        return null;
+    }
+    var anchorTrails = forward ? a[pos] < e[pos] : a[pos] > e[pos];
+    var next = neighbor(cells, anchorTrails ? span.anchor : span.end, dir);
+    if (next < 0) {
+        return null;
+    }
+    return anchorTrails ? { anchor: next, end: span.end } : { anchor: span.anchor, end: next };
+}
+
 // Grows a span until a window with the given minimum size fits in it. It grows
 // first in the direction the span already points (right and down by default)
 // and the other way once the grid runs out; it never shrinks.
@@ -206,10 +227,121 @@ function fitSpan(cells, span, minSize, padding, rootRect) {
     return out;
 }
 
+// ---- one grid per monitor ----
+
+// Names a monitor by what it is, not by the port it is plugged into, so its
+// grid follows it across ports and graphics modes. Monitors that report no
+// model (virtual outputs) fall back to the port name.
+function screenKey(output) {
+    var model = String(output.model || "").trim();
+    if (!model) {
+        return String(output.name);
+    }
+    return String(output.manufacturer || "").trim() + "|" + model;
+}
+
+function _grid(entry) {
+    if (!entry || typeof entry !== "object") {
+        return null;
+    }
+    var rows = _int(entry.rows, 0), cols = _int(entry.cols, 0);
+    if (rows < 1 || cols < 1) {
+        return null;
+    }
+    return { rows: rows, cols: cols, padding: Math.max(0, _int(entry.padding, 0)) };
+}
+
+// The grid to use on a monitor: the one saved for it, else the per-desktop
+// grid ("port|desktop", the old format) that was set last on its port.
+function findGrid(saved, legacy, output) {
+    var own = _grid(saved && saved[screenKey(output)]);
+    if (own) {
+        return own;
+    }
+    var found = null;
+    var prefix = output.name + "|";
+    for (var key in (legacy || {})) {
+        if (key.indexOf(prefix) === 0) {
+            found = _grid(legacy[key]) || found;
+        }
+    }
+    return found;
+}
+
+// ---- windows that are not on the grid yet ----
+
+// The span whose rectangle is closest to `rect`: its first cell is the one
+// whose top-left corner is nearest the rect's, its last cell the one whose
+// bottom-right corner is nearest, never above or left of the first.
+function spanForRect(cells, rect, padding, rootRect) {
+    function corner(i) {
+        return spanRect(cells, { anchor: i, end: i }, padding, rootRect);
+    }
+    var anchor = -1, end = -1, best = Infinity, i, c, dist;
+    for (i = 0; i < cells.length; i++) {
+        c = corner(i);
+        dist = Math.abs(c.x - rect.x) + Math.abs(c.y - rect.y);
+        if (dist < best) {
+            best = dist;
+            anchor = i;
+        }
+    }
+    if (anchor < 0) {
+        return null;
+    }
+    best = Infinity;
+    for (i = 0; i < cells.length; i++) {
+        if (cells[i].x < cells[anchor].x - 1 || cells[i].y < cells[anchor].y - 1) {
+            continue;
+        }
+        c = corner(i);
+        dist = Math.abs(c.x + c.width - rect.x - rect.width) + Math.abs(c.y + c.height - rect.y - rect.height);
+        if (dist < best) {
+            best = dist;
+            end = i;
+        }
+    }
+    return { anchor: anchor, end: end };
+}
+
+// True when a window at `rect` is where the grid would put it for `target`:
+// same corner, and the same size or a little short of it (windows that size
+// in steps, like terminals, stop short of the cells they were given).
+function sitsIn(rect, target) {
+    var SLACK = 2, SHORT = 40;
+    function fits(have, want) {
+        return want - have >= -SLACK && want - have <= SHORT;
+    }
+    return Math.abs(rect.x - target.x) <= SLACK && Math.abs(rect.y - target.y) <= SLACK
+        && fits(rect.width, target.width) && fits(rect.height, target.height);
+}
+
+// Where a window lands when it is carried in `dir` onto the screen at
+// `screenRect`: against the edge it comes in through, same size, same place
+// along that edge, pulled inside the screen where it would stick out.
+function entryRect(rect, screenRect, dir) {
+    var width = Math.min(rect.width, screenRect.width);
+    var height = Math.min(rect.height, screenRect.height);
+    var x = _clamp(rect.x, screenRect.x, screenRect.x + screenRect.width - width);
+    var y = _clamp(rect.y, screenRect.y, screenRect.y + screenRect.height - height);
+    if (dir === "right") {
+        x = screenRect.x;
+    } else if (dir === "left") {
+        x = screenRect.x + screenRect.width - width;
+    } else if (dir === "down") {
+        y = screenRect.y;
+    } else if (dir === "up") {
+        y = screenRect.y + screenRect.height - height;
+    }
+    return { x: x, y: y, width: width, height: height };
+}
+
 if (typeof module !== "undefined") {
     module.exports = {
         gridRects: gridRects, sortCells: sortCells, detectGrid: detectGrid, clampGrid: clampGrid,
         cellAt: cellAt, nearestCell: nearestCell, neighbor: neighbor, spanRect: spanRect,
-        moveSpan: moveSpan, extendSpan: extendSpan, fitSpan: fitSpan
+        moveSpan: moveSpan, extendSpan: extendSpan, shrinkSpan: shrinkSpan, fitSpan: fitSpan,
+        screenKey: screenKey, findGrid: findGrid, spanForRect: spanForRect, sitsIn: sitsIn,
+        entryRect: entryRect
     };
 }

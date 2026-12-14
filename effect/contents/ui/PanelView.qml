@@ -77,7 +77,15 @@ FocusScope {
         }
     }
 
-    Component.onCompleted: load()
+    Component.onCompleted: {
+        panel.views++;
+        load();
+    }
+    Component.onDestruction: {
+        if (panel) {
+            panel.views--;
+        }
+    }
 
     Connections {
         target: view.panel

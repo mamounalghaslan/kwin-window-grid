@@ -9,11 +9,16 @@ import "Tiles.js" as Tiles
 KWinComponents.SceneEffect {
     id: effect
 
-    // The screen and desktop being edited, fixed when the panel opens.
+    // The screen being edited and the desktop it is shown on, fixed when the
+    // panel opens. The grid goes on every desktop of that screen.
     property var targetScreen: null
     property var targetDesktop: null
     // Bumped on every open so the view reloads the current grid.
     property int session: 0
+    // How many screens show the panel right now. KWin does not start the panel
+    // while another full-screen effect runs (the slide between desktops), yet
+    // `visible` reads true all the same, so this is what says it is really up.
+    property int views: 0
 
     function screenAt(pos) {
         for (const screen of KWinComponents.Workspace.screens) {
@@ -32,32 +37,45 @@ KWinComponents.SceneEffect {
         return present ? KWinComponents.Workspace.rootTile(targetScreen, targetDesktop) : null;
     }
 
-    // The grid on the target now: {rows, cols, padding, area}.
+    function stored(key) {
+        try {
+            return JSON.parse(store.value(key, "{}")) || {};
+        } catch (e) {
+            return {};
+        }
+    }
+
+    // The target screen's grid: {rows, cols, padding, area}. The saved one if
+    // there is one, else whatever the tiles show now.
     function currentGrid() {
         const tile = rootTile();
         if (!tile) {
             return null;
         }
         const area = Tiles.rootRect(tile);
+        const saved = Logic.findGrid(stored("screens"), stored("grids"), targetScreen);
+        if (saved) {
+            return { rows: saved.rows, cols: saved.cols, padding: saved.padding, area: area };
+        }
         const grid = Logic.detectGrid(Tiles.leafCells(tile), area) || { rows: 2, cols: 2 };
         return { rows: grid.rows, cols: grid.cols, padding: Math.round(tile.padding), area: area };
     }
 
+    // Puts the grid on every desktop of the target screen and saves it for
+    // the script, which restores grids KWin mangles on restart.
     function apply(rows, cols, padding) {
-        const tile = rootTile();
-        if (!tile) {
+        if (!rootTile()) {
             return;
         }
-        Tiles.applyGrid(tile, rows, cols, padding);
-        // Kept for the script, which restores grids KWin mangles on restart.
-        let all = {};
-        try {
-            all = JSON.parse(store.value("grids", "{}")) || {};
-        } catch (e) {
-            all = {};
+        for (const desktop of KWinComponents.Workspace.desktops) {
+            const tile = KWinComponents.Workspace.rootTile(targetScreen, desktop);
+            if (tile) {
+                Tiles.applyGrid(tile, rows, cols, padding);
+            }
         }
-        all[targetScreen.name + "|" + targetDesktop.id] = { rows: rows, cols: cols, padding: padding };
-        store.setValue("grids", JSON.stringify(all));
+        const all = stored("screens");
+        all[Logic.screenKey(targetScreen)] = { rows: rows, cols: cols, padding: padding };
+        store.setValue("screens", JSON.stringify(all));
     }
 
     function open() {
@@ -65,10 +83,32 @@ KWinComponents.SceneEffect {
         targetDesktop = KWinComponents.Workspace.currentDesktop;
         session++;
         visible = true;
+        openTimer.tries = 0;
+        openTimer.restart();
     }
 
     function close() {
+        openTimer.stop();
         visible = false;
+    }
+
+    // Keeps asking until the panel is up, for the second or so that KWin
+    // refuses while it animates a desktop switch.
+    Timer {
+        id: openTimer
+        property int tries: 0
+        interval: 100
+        repeat: true
+        onTriggered: {
+            if (effect.views > 0) {
+                stop();
+            } else if (++tries > 20) {
+                effect.close();
+            } else {
+                effect.visible = false;
+                effect.visible = true;
+            }
+        }
     }
 
     delegate: PanelView {
@@ -85,7 +125,7 @@ KWinComponents.SceneEffect {
         name: "WindowGridPanel"
         text: "Window Grid: Edit grid"
         sequence: "Meta+T"
-        onActivated: effect.visible ? effect.close() : effect.open()
+        onActivated: effect.views > 0 || openTimer.running ? effect.close() : effect.open()
     }
 
     Connections {

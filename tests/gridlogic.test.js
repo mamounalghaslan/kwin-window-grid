@@ -150,3 +150,124 @@ test("fitSpan leaves a span that is already big enough alone", () => {
 test("fitSpan stops at the whole row when the minimum can never fit", () => {
     assert.deepEqual(G.fitSpan(fine(), { anchor: 11, end: 11 }, { width: 5000, height: 0 }, 4, fineRoot), { anchor: 8, end: 15 });
 });
+
+// At the grid's edge, an arrow towards the edge pulls the far side in.
+test("shrinkSpan pulls the trailing side one cell towards the edge", () => {
+    const c = cells();
+    assert.deepEqual(G.shrinkSpan(c, { anchor: 0, end: 2 }, "right"), { anchor: 1, end: 2 });
+    assert.deepEqual(G.shrinkSpan(c, { anchor: 1, end: 2 }, "right"), { anchor: 2, end: 2 });
+    assert.deepEqual(G.shrinkSpan(c, { anchor: 0, end: 2 }, "left"), { anchor: 0, end: 1 });
+});
+
+test("shrinkSpan moves whichever corner trails, anchor or end", () => {
+    const c = cells();
+    assert.deepEqual(G.shrinkSpan(c, { anchor: 2, end: 0 }, "right"), { anchor: 2, end: 1 });
+    assert.deepEqual(G.shrinkSpan(c, { anchor: 3, end: 2 }, "right"), { anchor: 4, end: 2 });
+});
+
+test("shrinkSpan works vertically and keeps the other axis", () => {
+    const c = cells();
+    assert.deepEqual(G.shrinkSpan(c, { anchor: 0, end: 3 }, "down"), { anchor: 3, end: 3 });
+    assert.deepEqual(G.shrinkSpan(c, { anchor: 0, end: 3 }, "up"), { anchor: 0, end: 0 });
+    assert.deepEqual(G.shrinkSpan(c, { anchor: 0, end: 5 }, "right"), { anchor: 1, end: 5 });
+});
+
+test("shrinkSpan returns null when the span is one cell deep in that direction", () => {
+    const c = cells();
+    assert.equal(G.shrinkSpan(c, { anchor: 2, end: 2 }, "right"), null);
+    assert.equal(G.shrinkSpan(c, { anchor: 0, end: 3 }, "right"), null);
+    assert.equal(G.shrinkSpan(c, { anchor: 0, end: 2 }, "down"), null);
+});
+
+// ---- one grid per monitor -------------------------------------------
+
+const g9 = { name: "HDMI-A-1", manufacturer: "Samsung Electric Company", model: "Odyssey G95SD", serialNumber: "H1AK500000" };
+const laptop = { name: "eDP-1", manufacturer: "BOE", model: "NE180QAM-NZ2", serialNumber: "113" };
+
+test("screenKey names a monitor by maker and model, whatever port it is on", () => {
+    assert.equal(G.screenKey(g9), "Samsung Electric Company|Odyssey G95SD");
+    assert.equal(G.screenKey({ ...g9, name: "DP-2" }), "Samsung Electric Company|Odyssey G95SD");
+});
+
+test("screenKey falls back to the port for a monitor that reports no model", () => {
+    assert.equal(G.screenKey({ name: "Virtual-0", manufacturer: "", model: "" }), "Virtual-0");
+});
+
+test("findGrid returns the grid saved for the monitor", () => {
+    const saved = { "Samsung Electric Company|Odyssey G95SD": { rows: 6, cols: 20, padding: 20 } };
+    assert.deepEqual(G.findGrid(saved, {}, { ...g9, name: "DP-2" }), { rows: 6, cols: 20, padding: 20 });
+    assert.equal(G.findGrid(saved, {}, laptop), null);
+});
+
+test("findGrid falls back to the per-desktop grid that was set last on that port", () => {
+    const old = {
+        "eDP-1|desk-a": { rows: 8, cols: 12, padding: 25 },
+        "HDMI-A-1|desk-b": { rows: 4, cols: 20, padding: 10 },
+        "eDP-1|desk-c": { rows: 6, cols: 10, padding: 20 }
+    };
+    assert.deepEqual(G.findGrid({}, old, laptop), { rows: 6, cols: 10, padding: 20 });
+    assert.deepEqual(G.findGrid({}, old, g9), { rows: 4, cols: 20, padding: 10 });
+});
+
+test("findGrid prefers the monitor's own grid over an old per-desktop one", () => {
+    const saved = { "BOE|NE180QAM-NZ2": { rows: 2, cols: 2, padding: 0 } };
+    const old = { "eDP-1|desk-a": { rows: 8, cols: 12, padding: 25 } };
+    assert.deepEqual(G.findGrid(saved, old, laptop), { rows: 2, cols: 2, padding: 0 });
+});
+
+test("findGrid does not confuse ports whose names end alike", () => {
+    const old = { "eDP-1|desk-a": { rows: 8, cols: 12, padding: 25 } };
+    assert.equal(G.findGrid({}, old, { name: "DP-1", manufacturer: "", model: "" }), null);
+});
+
+test("findGrid ignores an entry that is not a usable grid", () => {
+    assert.equal(G.findGrid({ "BOE|NE180QAM-NZ2": { rows: 0, cols: 3 } }, {}, laptop), null);
+    assert.equal(G.findGrid({ "BOE|NE180QAM-NZ2": "8x12" }, null, laptop), null);
+});
+
+// ---- putting a window that is not on the grid onto it -----------------
+
+test("spanForRect gives back the span a window already fills", () => {
+    // cells 1..5 with padding 10: the right two columns, both rows
+    assert.deepEqual(G.spanForRect(cells(), r(805, 40, 1585, 1480), 10, root), { anchor: 1, end: 5 });
+});
+
+test("spanForRect snaps each edge of a free window to the nearest cell edge", () => {
+    assert.deepEqual(G.spanForRect(cells(), r(700, 100, 900, 600), 10, root), { anchor: 1, end: 1 });
+    assert.deepEqual(G.spanForRect(cells(), r(100, 100, 1500, 1300), 10, root), { anchor: 0, end: 4 });
+});
+
+test("spanForRect never ends before it starts, however small the window", () => {
+    assert.deepEqual(G.spanForRect(cells(), r(1000, 900, 50, 50), 10, root), { anchor: 4, end: 4 });
+});
+
+test("spanForRect works on uneven layouts and returns null without cells", () => {
+    assert.deepEqual(G.spanForRect(uneven, r(650, 100, 1100, 1000), 0, root), { anchor: 1, end: 1 });
+    assert.equal(G.spanForRect([], r(0, 0, 10, 10), 0, root), null);
+});
+
+test("sitsIn accepts a window that fills its cells, or falls a little short of them", () => {
+    const target = r(805, 40, 1585, 1480);
+    assert.equal(G.sitsIn(r(805, 40, 1585, 1480), target), true);
+    assert.equal(G.sitsIn(r(805, 40, 1580, 1462), target), true);   // a terminal rounding down to whole lines
+});
+
+test("sitsIn rejects a window that was moved or is clearly another size", () => {
+    const target = r(805, 40, 1585, 1480);
+    assert.equal(G.sitsIn(r(830, 40, 1585, 1480), target), false);
+    assert.equal(G.sitsIn(r(805, 40, 900, 700), target), false);
+});
+
+// ---- carrying a window to the next screen ------------------------------
+
+test("entryRect puts the window at the edge it comes in through, at the same size and height", () => {
+    assert.deepEqual(G.entryRect(r(1800, 200, 500, 400), r(2400, 0, 1000, 800), "right"), r(2400, 200, 500, 400));
+    assert.deepEqual(G.entryRect(r(100, 200, 500, 400), r(-1000, 0, 1000, 800), "left"), r(-500, 200, 500, 400));
+    assert.deepEqual(G.entryRect(r(300, 900, 500, 400), r(0, 1530, 2400, 600), "down"), r(300, 1530, 500, 400));
+    assert.deepEqual(G.entryRect(r(300, 900, 500, 400), r(0, -600, 2400, 600), "up"), r(300, -400, 500, 400));
+});
+
+test("entryRect keeps the window inside a screen that is smaller or offset", () => {
+    assert.deepEqual(G.entryRect(r(1800, 900, 1500, 1000), r(2400, 0, 1000, 800), "right"), r(2400, 0, 1000, 800));
+    assert.deepEqual(G.entryRect(r(1800, 900, 500, 400), r(2400, 0, 1000, 800), "right"), r(2400, 400, 500, 400));
+});

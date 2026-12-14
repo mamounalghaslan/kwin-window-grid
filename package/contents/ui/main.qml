@@ -9,8 +9,10 @@ Item {
 
     // kwriteconfig6 --file kwinrc --group Script-kwin-window-grid --key debug true
     property bool debug: KWin.readConfig("debug", false)
-    // window internalId -> {output, desktop, span, time}: where we last placed it.
+    // window internalId -> {output, span, rect, time}: where we last placed it.
     property var spans: ({})
+    // Grids that could not be built on a screen, so they are not retried forever.
+    property var gaveUp: ({})
     // The window drag in progress: {window, capturing, output, desktop, span}.
     property var drag: null
     // A span waiting for KWin to finish its own drop handling.
@@ -27,41 +29,90 @@ Item {
     // KWin saves the tile tree itself, but on load it forces every tile to at
     // least 15 % of the screen, which mangles grids finer than 6 cells. So the
     // grids are kept here too and re-applied when they don't match.
+    //
+    // There is one grid per monitor, the same on every virtual desktop, kept
+    // under "screens" by monitor model. "grids" is the older per-desktop
+    // format; it is only read, as a starting value for a monitor that has
+    // nothing under "screens" yet.
     Settings {
         id: store
         location: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/kwin-window-gridrc"
         category: "Grids"
     }
 
-    function gridKey(output, desktop) {
-        return output.name + "|" + desktop.id;
-    }
-
-    // Written by the panel effect; read afresh every time.
-    function savedGrids() {
+    // Written by the panel effect too; read afresh every time.
+    function stored(key) {
         try {
-            return JSON.parse(store.value("grids", "{}")) || {};
+            return JSON.parse(store.value(key, "{}")) || {};
         } catch (e) {
             return {};
         }
     }
 
-    function enforceGrids() {
-        const all = savedGrids();
+    // Makes every desktop of every monitor carry that monitor's grid.
+    function enforceGrids(reason) {
+        const saved = stored("screens");
+        const legacy = stored("grids");
+        let adopted = false;
+        const restored = [];
         for (const output of Workspace.screens) {
+            const grid = Logic.findGrid(saved, legacy, output);
+            if (!grid) {
+                continue;
+            }
+            const key = Logic.screenKey(output);
+            if (!saved[key]) {
+                saved[key] = grid;
+                adopted = true;
+            }
+            const label = grid.cols + "x" + grid.rows + " on " + output.name;
+            let count = 0;
             for (const desktop of Workspace.desktops) {
-                const grid = all[gridKey(output, desktop)];
-                const tile = grid ? Workspace.rootTile(output, desktop) : null;
-                if (!tile) {
+                const tile = Workspace.rootTile(output, desktop);
+                const attempt = key + "|" + desktop.id + "|" + grid.rows + "x" + grid.cols;
+                if (!tile || gaveUp[attempt]) {
                     continue;
                 }
-                const now = Logic.detectGrid(Tiles.leafCells(tile), Tiles.rootRect(tile));
-                if (!now || now.rows !== grid.rows || now.cols !== grid.cols || tile.padding !== grid.padding) {
-                    log("restoring " + grid.rows + "x" + grid.cols + " on " + gridKey(output, desktop));
-                    Tiles.applyGrid(tile, grid.rows, grid.cols, grid.padding);
+                const matches = () => {
+                    const now = Logic.detectGrid(Tiles.leafCells(tile), Tiles.rootRect(tile));
+                    return !!now && now.rows === grid.rows && now.cols === grid.cols;
+                };
+                if (matches() && tile.padding === grid.padding) {
+                    continue;
+                }
+                Tiles.applyGrid(tile, grid.rows, grid.cols, grid.padding);
+                if (matches()) {
+                    count++;
+                } else {
+                    gaveUp[attempt] = true;
+                    console.warn("kwin-window-grid: could not build " + label + ", desktop " + desktop.name);
                 }
             }
+            if (count) {
+                restored.push(label + " (" + count + (count === 1 ? " desktop)" : " desktops)"));
+            }
         }
+        if (adopted) {
+            store.setValue("screens", JSON.stringify(saved));
+        }
+        if (restored.length) {
+            console.info("kwin-window-grid: restored " + restored.join(", ") + " after " + reason);
+        }
+    }
+
+    // KWin may still be loading its own tile layout when a screen or desktop
+    // appears, so the grids are checked at once and again a moment later.
+    function gridsMayHaveChanged(reason) {
+        enforceGrids(reason);
+        recheckTimer.reason = reason;
+        recheckTimer.restart();
+    }
+
+    Timer {
+        id: recheckTimer
+        property string reason: ""
+        interval: 1500
+        onTriggered: root.enforceGrids(reason)
     }
 
     function cellsFor(output, desktop) {
@@ -78,9 +129,14 @@ Item {
         return String(window.internalId);
     }
 
-    function canPlace(window) {
+    // A window the grid may move and resize, were it not maximized.
+    function isOrdinary(window) {
         return !!window && !window.deleted && !window.outline && !window.specialWindow
-            && window.moveable && window.resizeable && !window.fullScreen && window.maximizeMode === 0;
+            && window.moveable && window.resizeable && !window.fullScreen;
+    }
+
+    function canPlace(window) {
+        return isOrdinary(window) && window.maximizeMode === 0;
     }
 
     function forget(window) {
@@ -90,17 +146,26 @@ Item {
         }
     }
 
-    // The remembered span, if the window is still where we put it.
+    // The remembered span, if the window is still on the screen we put it on.
+    // The desktop does not matter: a screen has the same grid on all of them.
     function memory(window) {
         const m = spans[windowKey(window)];
         if (!m) {
             return null;
         }
-        if (m.output !== window.output || m.desktop !== Workspace.currentDesktop) {
+        if (m.output !== window.output) {
             forget(window);
             return null;
         }
         return m;
+    }
+
+    function remember(window, output, span, rect) {
+        spans[windowKey(window)] = { output: output, span: span, rect: rect, time: Date.now() };
+    }
+
+    function sameRect(a, b) {
+        return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
     }
 
     // The span grown, if need be, until the window's minimum size fits in it.
@@ -120,7 +185,7 @@ Item {
         const span = fit(window, info, requested);
         const r = Logic.spanRect(info.cells, span, info.padding, info.root);
         // Recorded first: moving the window fires signals that consult it.
-        spans[windowKey(window)] = { output: output, desktop: desktop, span: span, time: Date.now() };
+        remember(window, output, span, r);
         if (window.tile) {
             // Never leave the window in a native tile: KWin would give it its
             // old size back the next time it is moved by hand.
@@ -132,35 +197,47 @@ Item {
         return true;
     }
 
-    function center(window) {
-        const g = window.frameGeometry;
-        return { x: g.x + g.width / 2, y: g.y + g.height / 2 };
-    }
-
-    function snap(window) {
-        const info = cellsFor(window.output, Workspace.currentDesktop);
-        const cell = Logic.nearestCell(info.cells, center(window));
-        if (cell >= 0) {
-            place(window, window.output, Workspace.currentDesktop, { anchor: cell, end: cell });
-        }
-    }
-
     // ---- keyboard -----------------------------------------------------
 
-    // The active window and its remembered span; snaps it onto the grid and
-    // returns null when it has none (the first key press only snaps).
+    // The active window and its span, ready to be moved or extended. Returns
+    // null when the key press was used up putting the window onto the grid.
     function keyboardTarget() {
         const window = Workspace.activeWindow;
-        if (!canPlace(window)) {
+        if (!isOrdinary(window)) {
+            return null;
+        }
+        const desktop = Workspace.currentDesktop;
+        const info = cellsFor(window.output, desktop);
+        if (!info.cells.length) {
+            return null;
+        }
+        if (window.maximizeMode !== 0) {
+            // A maximized window fills the screen, so it comes down onto the
+            // whole grid; the next key press takes it from there.
+            window.setMaximize(false, false);
+            place(window, window.output, desktop, Logic.spanForRect(info.cells, info.root, info.padding, info.root));
             return null;
         }
         const m = memory(window);
-        const info = cellsFor(window.output, Workspace.currentDesktop);
-        if (!m || !info.cells[m.span.anchor] || !info.cells[m.span.end]) {
-            snap(window);
-            return null;
+        // A remembered span only counts while the grid is the one it was made
+        // on: the same cells must still give the same rectangle.
+        if (m && info.cells[m.span.anchor] && info.cells[m.span.end]
+                && sameRect(Logic.spanRect(info.cells, m.span, info.padding, info.root), m.rect)) {
+            return { window: window, span: m.span, info: info };
         }
-        return { window: window, span: m.span, info: info };
+        // Not on the grid as far as we know: take the cells closest to where
+        // the window is and to the size it has.
+        const now = Tiles.plainRect(window.frameGeometry);
+        const span = fit(window, info, Logic.spanForRect(info.cells, now, info.padding, info.root));
+        const target = Logic.spanRect(info.cells, span, info.padding, info.root);
+        if (Logic.sitsIn(now, target)) {
+            // It already fills those cells (placed before a restart, or lined
+            // up by hand), so this key press can act on it straight away.
+            remember(window, window.output, span, target);
+            return { window: window, span: span, info: info };
+        }
+        place(window, window.output, desktop, span);
+        return null;
     }
 
     function moveWindow(dir) {
@@ -173,7 +250,18 @@ Item {
             place(t.window, t.window.output, Workspace.currentDesktop, moved);
             return;
         }
-        // At the grid's edge: carry on to the screen in that direction, if any.
+        // At the grid's edge. While the window can still get smaller, the arrow
+        // pulls its far side in; it keeps that size when it moves away again.
+        const shrunk = Logic.shrinkSpan(t.info.cells, t.span, dir);
+        if (shrunk) {
+            const fitted = fit(t.window, t.info, shrunk);
+            if (fitted.anchor === shrunk.anchor && fitted.end === shrunk.end) {
+                place(t.window, t.window.output, Workspace.currentDesktop, shrunk);
+                return;
+            }
+        }
+        // It cannot shrink any further: carry on to the screen in that
+        // direction, if any, into the cells closest to the size it has now.
         const screens = Workspace.screens;
         const rects = screens.map(s => Tiles.plainRect(s.geometry));
         const next = Logic.neighbor(rects, screens.indexOf(t.window.output), dir);
@@ -181,9 +269,10 @@ Item {
             return;
         }
         const info = cellsFor(screens[next], Workspace.currentDesktop);
-        const cell = Logic.nearestCell(info.cells, center(t.window));
-        if (cell >= 0) {
-            place(t.window, screens[next], Workspace.currentDesktop, { anchor: cell, end: cell });
+        const entry = Logic.entryRect(Tiles.plainRect(t.window.frameGeometry), info.root, dir);
+        const span = Logic.spanForRect(info.cells, entry, info.padding, info.root);
+        if (span) {
+            place(t.window, screens[next], Workspace.currentDesktop, span);
         }
     }
 
@@ -388,7 +477,7 @@ Item {
         // KWin's tile arrived after we had already placed the window.
         const m = spans[windowKey(window)];
         if (m && Date.now() - m.time < 500) {
-            place(window, m.output, m.desktop, m.span);
+            place(window, m.output, Workspace.currentDesktop, m.span);
         }
     }
 
@@ -442,9 +531,6 @@ Item {
                 root.onWindowGone(window);
             }
             function onOutputChanged() {
-                root.memory(window);
-            }
-            function onDesktopsChanged() {
                 root.memory(window);
             }
             function onFullScreenChanged() {
@@ -515,15 +601,16 @@ Item {
 
         function onScreensChanged() {
             root.stopCapture();
-            root.enforceGrids();
+            root.gridsMayHaveChanged("a screen change");
         }
 
         function onCurrentDesktopChanged() {
             root.stopCapture();
+            root.enforceGrids("a desktop switch");
         }
 
         function onDesktopsChanged() {
-            root.enforceGrids();
+            root.gridsMayHaveChanged("a desktop change");
         }
     }
 
@@ -537,7 +624,7 @@ Item {
     }
 
     Component.onCompleted: {
-        enforceGrids();
+        gridsMayHaveChanged("start");
         log("loaded");
     }
 }
